@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - nettest
+
+  receiver:
+    build: ./receiver
+    ports:
+      - "5001:5001"
+    environment:
+      - REDIS_HOST=redis
+      - RECEIVER_PORT=5001
+    depends_on:
+      - redis
+    networks:
+      - nettest
+    deploy:
+      replicas: 1
+
+  sender:
+    build: ./sender
+    environment:
+      - REDIS_HOST=redis
+      - RECEIVER_URL=http://receiver:5001
+      - REQUESTS_PER_SECOND=10
+      - SENDER_ID=${SENDER_ID:-sender-1}
+    depends_on:
+      - redis
+      - receiver
+    networks:
+      - nettest
+    deploy:
+      replicas: 1
+
+  dashboard:
+    build: ./dashboard
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_HOST=redis
+    depends_on:
+      - redis
+    networks:
+      - nettest
+
+networks:
+  nettest:
+    driver: bridge

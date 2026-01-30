@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Tester Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            padding: 20px;
+        }
+        h1 { text-align: center; margin-bottom: 20px; color: #00d9ff; }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        .card {
+            background: #16213e;
+            border-radius: 10px;
+            padding: 20px;
+            text-align: center;
+        }
+        .card h3 { color: #888; font-size: 0.9em; margin-bottom: 10px; }
+        .card .value { font-size: 2.5em; font-weight: bold; }
+        .success { color: #00ff88; }
+        .failed { color: #ff4757; }
+        .latency { color: #ffa502; }
+        .rate { color: #00d9ff; }
+        .chart-container {
+            background: #16213e;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+        .tables { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .table-container {
+            background: #16213e;
+            border-radius: 10px;
+            padding: 20px;
+        }
+        .table-container h3 { margin-bottom: 15px; color: #00d9ff; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #333; }
+        th { color: #888; }
+        .btn {
+            background: #e74c3c;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        .btn:hover { background: #c0392b; }
+        .status { text-align: center; color: #888; margin-top: 10px; }
+        @media (max-width: 768px) {
+            .tables { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <h1>🔌 Network Tester Dashboard</h1>
+    
+    <div class="grid">
+        <div class="card">
+            <h3>Total Sent</h3>
+            <div class="value" id="total-sent">0</div>
+        </div>
+        <div class="card">
+            <h3>Successful</h3>
+            <div class="value success" id="total-success">0</div>
+        </div>
+        <div class="card">
+            <h3>Failed</h3>
+            <div class="value failed" id="total-failed">0</div>
+        </div>
+        <div class="card">
+            <h3>Success Rate</h3>
+            <div class="value rate" id="success-rate">0%</div>
+        </div>
+        <div class="card">
+            <h3>Avg Latency</h3>
+            <div class="value latency" id="avg-latency">0 ms</div>
+        </div>
+        <div class="card">
+            <h3>Min / Max Latency</h3>
+            <div class="value latency" id="min-max-latency">0 / 0 ms</div>
+        </div>
+    </div>
+    
+    <div class="chart-container">
+        <canvas id="latencyChart" height="100"></canvas>
+    </div>
+    
+    <div class="tables">
+        <div class="table-container">
+            <h3>📤 Senders</h3>
+            <table id="senders-table">
+                <thead>
+                    <tr><th>Sender ID</th><th>Sent</th><th>Success</th><th>Failed</th><th>Rate</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <div class="table-container">
+            <h3>📥 Receivers</h3>
+            <table id="receivers-table">
+                <thead>
+                    <tr><th>Receiver ID</th><th>Received</th></tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div style="text-align: center;">
+        <button class="btn" onclick="resetStats()">🗑️ Reset Stats</button>
+    </div>
+    
+    <div class="status" id="status">Connecting...</div>
+
+    <script>
+        let latencyChart;
+        
+        // Initialize chart
+        function initChart() {
+            const ctx = document.getElementById('latencyChart').getContext('2d');
+            latencyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label: 'Latency (ms)',
+                        data: [],
+                        borderColor: '#ffa502',
+                        backgroundColor: 'rgba(255, 165, 2, 0.1)',
+                        fill: true,
+                        tension: 0.4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: '#333' } },
+                        x: { grid: { color: '#333' } }
+                    },
+                    plugins: {
+                        legend: { labels: { color: '#eee' } }
+                    }
+                }
+            });
+        }
+        
+        // Fetch and update stats
+        async function fetchStats() {
+            try {
+                const response = await fetch('/api/stats');
+                const data = await response.json();
+                
+                document.getElementById('total-sent').textContent = data.total_sent.toLocaleString();
+                document.getElementById('total-success').textContent = data.total_success.toLocaleString();
+                document.getElementById('total-failed').textContent = data.total_failed.toLocaleString();
+                document.getElementById('success-rate').textContent = data.success_rate + '%';
+                document.getElementById('avg-latency').textContent = data.avg_latency + ' ms';
+                document.getElementById('min-max-latency').textContent = data.min_latency + ' / ' + data.max_latency + ' ms';
+                
+                // Update latency chart
+                if (data.recent_latencies && data.recent_latencies.length > 0) {
+                    latencyChart.data.labels = data.recent_latencies.map((_, i) => i + 1);
+                    latencyChart.data.datasets[0].data = data.recent_latencies.reverse();
+                    latencyChart.update('none');
+                }
+                
+                // Update senders table
+                const sendersBody = document.querySelector('#senders-table tbody');
+                sendersBody.innerHTML = '';
+                for (const [id, stats] of Object.entries(data.senders || {})) {
+                    sendersBody.innerHTML += `
+                        <tr>
+                            <td>${id}</td>
+                            <td>${stats.sent}</td>
+                            <td class="success">${stats.success}</td>
+                            <td class="failed">${stats.failed}</td>
+                            <td>${stats.success_rate.toFixed(1)}%</td>
+                        </tr>
+                    `;
+                }
+                
+                // Update receivers table
+                const receiversBody = document.querySelector('#receivers-table tbody');
+                receiversBody.innerHTML = '';
+                for (const [id, stats] of Object.entries(data.receivers || {})) {
+                    receiversBody.innerHTML += `
+                        <tr>
+                            <td>${id}</td>
+                            <td>${stats.received}</td>
+                        </tr>
+                    `;
+                }
+                
+                document.getElementById('status').textContent = 'Last updated: ' + new Date().toLocaleTimeString();
+            } catch (e) {
+                document.getElementById('status').textContent = 'Error: ' + e.message;
+            }
+        }
+        
+        async function resetStats() {
+            if (confirm('Reset all statistics?')) {
+                await fetch('/api/reset', { method: 'POST' });
+                fetchStats();
+            }
+        }
+        
+        // Initialize
+        initChart();
+        fetchStats();
+        setInterval(fetchStats, 1000);  // Update every second
+    </script>
+</body>
+</html>
